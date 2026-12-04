@@ -1,0 +1,67 @@
+name: "Rehearsal / Listener"
+
+# Rehearsal of docs-pages.yaml's workflow_run trigger (OPERATOR-528). The on: block and the build job's if: are copied
+# from the proposed docs-pages.yaml; the jobs only report their context and deploy to a master-only environment.
+on:
+  workflow_run:
+    workflows:
+      - "Rehearsal / Trigger"
+    types:
+      - completed
+    branches:
+      - 'v[0-9]+.[0-9]+'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rehearsal-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Show context
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          WR_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WR_EVENT: ${{ github.event.workflow_run.event }}
+          WR_ACTOR: ${{ github.event.workflow_run.actor.login }}
+        run: |
+          echo "event=${EVENT} ref=${REF} sha=${SHA}"
+          echo "actor=${ACTOR} triggering_actor=${TRIGGERING_ACTOR}"
+          echo "workflow_run: head_branch=${WR_BRANCH} event=${WR_EVENT} actor=${WR_ACTOR}"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify checkout is master
+        run: |
+          [[ "$( git rev-parse --abbrev-ref HEAD )" == 'master' ]]
+          [[ "$( git rev-parse HEAD )" == "$( git rev-parse refs/remotes/origin/master )" ]]
+
+  release:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: rehearsal-pages
+    steps:
+      - name: Deploy
+        run: echo "deployed from ${GITHUB_REF}"
